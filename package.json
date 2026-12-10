@@ -1,0 +1,24 @@
+{
+  "name": "netpulse-dashboard",
+  "version": "1.0.0",
+  "description": "Portable dark-mode desktop dashboard for live TCP ping monitoring and k6 stress testing",
+  "main": "server.js",
+  "bin": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build-exe": "node scripts/build-exe.js"
+  },
+  "pkg": {
+    "assets": [
+      "public/**/*",
+      "node_modules/socket.io/client-dist/**/*"
+    ]
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^5.15.0"
+  }
+}

@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetPulse — Ping &amp; Stress Dashboard</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpolyline points='28 16 23 16 19 26 13 6 9 16 4 16' fill='none' stroke='%2338bdf8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/chart.umd.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/chart.js';document.head.appendChild(s);"></script>
+  <style>
+    :root {
+      --bg-page: #0f172a;
+      --bg-card: #1e293b;
+      --bg-input: #0f172a;
+      --bg-terminal: #090f1d;
+      --border: #334155;
+      --border-focus: #38bdf8;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --green: #16a34a;
+      --green-hover: #15803d;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --green-text: #4ade80;
+      --red: #dc2626;
+      --red-hover: #b91c1c;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --red-text: #f87171;
+      --blue: #2563eb;
+      --blue-hover: #1d4ed8;
+      --blue-soft: rgba(59, 130, 246, 0.15);
+      --blue-text: #60a5fa;
+      --amber-text: #fbbf24;
+      --radius-lg: 12px;
+      --radius-md: 8px;
+      --radius-sm: 6px;
+      --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .app-shell {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 20px 24px 32px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(34, 197, 94, 0.2));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #38bdf8;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+    }
+
+    .brand-sub {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      margin-top: 1px;
+    }
+
+    .conn-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-secondary);
+      transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+    }
+
+    .conn-badge.connected {
+      background: var(--green-soft);
+      border-color: rgba(74, 222, 128, 0.35);
+      color: var(--green-text);
+    }
+
+    .conn-badge.disconnected {
+      background: var(--red-soft);
+      border-color: rgba(248, 113, 113, 0.35);
+      color: var(--red-text);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .conn-badge.connected .status-dot {
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    /* Main 2-Column Layout */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .dashboard-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .app-shell {
+        padding: 14px 14px 24px;
+      }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      font-size: 1.02rem;
+      font-weight: 650;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-secondary);
+    }
+
+    .pill.running {
+      background: var(--green-soft);
+      border-color: rgba(74, 222, 128, 0.4);
+      color: var(--green-text);
+    }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      gap: 12px;
+    }
+
+    .form-grid-ping {
+      grid-template-columns: 2fr 1fr 1fr;
+    }
+
+    .form-grid-stress-meta {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    @media (max-width: 560px) {
+      .form-grid-ping,
+      .form-grid-stress-meta {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .field input[type="text"],
+    .field input[type="number"],
+    .field input[type="url"] {
+      width: 100%;
+      padding: 9px 11px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .field input:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.84rem;
+      color: var(--text-primary);
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: #2563eb;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Buttons */
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 15px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #ffffff;
+      transition: background-color 0.15s, opacity 0.15s, transform 0.08s;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .btn-green {
+      background: var(--green);
+      border-color: rgba(74, 222, 128, 0.25);
+    }
+
+    .btn-green:hover:not(:disabled) {
+      background: var(--green-hover);
+    }
+
+    .btn-red {
+      background: var(--red);
+      border-color: rgba(248, 113, 113, 0.25);
+    }
+
+    .btn-red:hover:not(:disabled) {
+      background: var(--red-hover);
+    }
+
+    .btn-blue {
+      background: var(--blue);
+      border-color: rgba(96, 165, 250, 0.25);
+    }
+
+    .btn-blue:hover:not(:disabled) {
+      background: var(--blue-hover);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      border-radius: var(--radius-sm);
+    }
+
+    .btn-icon-remove {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.28);
+      color: var(--red-text);
+      border-radius: var(--radius-sm);
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.15s, opacity 0.15s;
+    }
+
+    .btn-icon-remove:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.25);
+    }
+
+    .btn-icon-remove:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    /* Stat Boxes */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 560px) {
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .stat-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .stat-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .stat-value.ok {
+      color: var(--green-text);
+    }
+
+    .stat-value.warn {
+      color: var(--amber-text);
+    }
+
+    .stat-value.err {
+      color: var(--red-text);
+    }
+
+    /* Chart Panel */
+    .chart-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 12px 8px;
+      height: 240px;
+      position: relative;
+    }
+
+    .chart-fallback {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      font-size: 0.85rem;
+      text-align: center;
+      padding: 16px;
+    }
+
+    /* Stages Editor */
+    .stages-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .stages-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .stages-title {
+      font-size: 0.82rem;
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .stages-col-labels {
+      display: grid;
+      grid-template-columns: 28px 1fr 1fr 34px;
+      gap: 8px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 0 2px;
+    }
+
+    .stages-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stage-row {
+      display: grid;
+      grid-template-columns: 28px 1fr 1fr 34px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .stage-index {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .stage-row input {
+      width: 100%;
+      padding: 7px 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.83rem;
+      outline: none;
+    }
+
+    .stage-row input:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+    }
+
+    /* Logs & Terminal */
+    .log-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .log-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+    }
+
+    .log-box {
+      background: var(--bg-terminal);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.79rem;
+      line-height: 1.5;
+      overflow-y: auto;
+      color: #cbd5e1;
+    }
+
+    .ping-log-box {
+      height: 185px;
+    }
+
+    .terminal-box {
+      height: 265px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-line {
+      display: flex;
+      gap: 10px;
+      padding: 2px 0;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.25);
+    }
+
+    .log-line:last-child {
+      border-bottom: none;
+    }
+
+    .log-time {
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .log-status-ok {
+      color: var(--green-text);
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .log-status-timeout {
+      color: var(--amber-text);
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .log-status-error {
+      color: var(--red-text);
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .log-empty {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    /* Custom Dark Scrollbar */
+    .log-box::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    .log-box::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .log-box::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+
+    .log-box::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+        </div>
+        <div>
+          <h1>NetPulse — Ping &amp; Stress Dashboard</h1>
+          <div class="brand-sub">Real-time TCP Latency Monitor &amp; Dynamic k6 Load Controller</div>
+        </div>
+      </div>
+
+      <div id="connBadge" class="conn-badge disconnected" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="connText">Disconnected</span>
+      </div>
+    </header>
+
+    <!-- Main 2-Column Grid -->
+    <main class="dashboard-grid">
+      <!-- Left Card: Live TCP Ping Monitor -->
+      <section class="card" aria-labelledby="pingHeading">
+        <div class="card-header">
+          <h2 id="pingHeading" class="card-title">Live TCP Ping Monitor</h2>
+          <span id="pingStatePill" class="pill">Idle</span>
+        </div>
+
+        <div class="form-grid form-grid-ping">
+          <div class="field">
+            <label for="pingHost">Host / IP</label>
+            <input id="pingHost" type="text" value="103.153.211.164" placeholder="e.g. 103.153.211.164" />
+          </div>
+          <div class="field">
+            <label for="pingPort">Port</label>
+            <input id="pingPort" type="number" value="2082" min="1" max="65535" />
+          </div>
+          <div class="field">
+            <label for="pingInterval">Interval (ms)</label>
+            <input id="pingInterval" type="number" value="1000" min="300" step="100" />
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="startPingBtn" class="btn btn-green" type="button">Start Ping</button>
+          <button id="stopPingBtn" class="btn btn-red" type="button" disabled>Stop Ping</button>
+          <button id="clearGraphBtn" class="btn btn-blue" type="button">Clear Graph</button>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">Current (ms)</span>
+            <span id="statCurrent" class="stat-value">&mdash;</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Avg (ms)</span>
+            <span id="statAvg" class="stat-value">&mdash;</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Max (ms)</span>
+            <span id="statMax" class="stat-value">&mdash;</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Packet Loss (%)</span>
+            <span id="statLoss" class="stat-value">0.0%</span>
+          </div>
+        </div>
+
+        <div class="chart-box">
+          <canvas id="pingChart"></canvas>
+          <div id="chartFallback" class="chart-fallback">
+            Chart.js unavailable (offline). Live stats and ping logs remain active.
+          </div>
+        </div>
+
+        <div class="log-section">
+          <div class="log-label">Ping Log</div>
+          <div id="pingLog" class="log-box ping-log-box">
+            <div class="log-empty">Ready. Click "Start Ping" to begin TCP monitoring.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Card: k6 Stress Test Controller -->
+      <section class="card" aria-labelledby="stressHeading">
+        <div class="card-header">
+          <h2 id="stressHeading" class="card-title">k6 Stress Test Controller</h2>
+          <span id="stressStatePill" class="pill">Idle</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="stressUrl">Target URL</label>
+            <input id="stressUrl" type="url" value="http://103.153.211.164:2082/" placeholder="http://example.com/" />
+          </div>
+
+          <div class="form-grid form-grid-stress-meta">
+            <div class="field">
+              <label for="startVUs">Start VUs</label>
+              <input id="startVUs" type="number" value="5" min="0" />
+            </div>
+            <div class="field">
+              <label for="sleepTime">Sleep (seconds)</label>
+              <input id="sleepTime" type="number" value="2" min="0" step="0.1" />
+            </div>
+            <div class="field">
+              <label for="requestTimeout">Timeout</label>
+              <input id="requestTimeout" type="text" value="10s" placeholder="10s" />
+            </div>
+          </div>
+        </div>
+
+        <label class="checkbox-row" for="discardBodies">
+          <input id="discardBodies" type="checkbox" checked />
+          <span>Discard Response Bodies (Saves PC CPU &amp; RAM)</span>
+        </label>
+
+        <div class="stages-section">
+          <div class="stages-header">
+            <span class="stages-title">VU Ramp Stages</span>
+            <button id="addStageBtn" class="btn btn-blue btn-sm" type="button">+ Add Stage</button>
+          </div>
+          <div class="stages-col-labels">
+            <span>#</span>
+            <span>Duration</span>
+            <span>Target VUs</span>
+            <span></span>
+          </div>
+          <div id="stagesList" class="stages-list"></div>
+        </div>
+
+        <div class="btn-row">
+          <button id="startStressBtn" class="btn btn-green" type="button">Start Stress Test</button>
+          <button id="stopStressBtn" class="btn btn-red" type="button" disabled>Stop Test</button>
+          <button id="clearLogBtn" class="btn btn-blue" type="button">Clear Log</button>
+        </div>
+
+        <div class="log-section">
+          <div class="log-label">Live k6 Terminal Output</div>
+          <div id="stressTerminal" class="log-box terminal-box">Waiting for k6 test run...</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const socket = io();
+
+      // Connection & runtime state
+      let isConnected = false;
+      let pingRunning = false;
+      let stressRunning = false;
+
+      // Ping telemetry counters
+      const MAX_CHART_POINTS = 40;
+      const MAX_PING_LOG_LINES = 300;
+      const MAX_TERMINAL_CHARS = 180000;
+
+      let totalPings = 0;
+      let okPings = 0;
+      let latencySum = 0;
+      let maxLatency = 0;
+      let hasPingLogs = false;
+      let hasStressLogs = false;
+
+      // DOM elements
+      const connBadge = document.getElementById('connBadge');
+      const connText = document.getElementById('connText');
+
+      const pingStatePill = document.getElementById('pingStatePill');
+      const pingHostInput = document.getElementById('pingHost');
+      const pingPortInput = document.getElementById('pingPort');
+      const pingIntervalInput = document.getElementById('pingInterval');
+      const startPingBtn = document.getElementById('startPingBtn');
+      const stopPingBtn = document.getElementById('stopPingBtn');
+      const clearGraphBtn = document.getElementById('clearGraphBtn');
+      const statCurrent = document.getElementById('statCurrent');
+      const statAvg = document.getElementById('statAvg');
+      const statMax = document.getElementById('statMax');
+      const statLoss = document.getElementById('statLoss');
+      const pingLog = document.getElementById('pingLog');
+      const chartFallback = document.getElementById('chartFallback');
+
+      const stressStatePill = document.getElementById('stressStatePill');
+      const stressUrlInput = document.getElementById('stressUrl');
+      const startVUsInput = document.getElementById('startVUs');
+      const sleepTimeInput = document.getElementById('sleepTime');
+      const requestTimeoutInput = document.getElementById('requestTimeout');
+      const discardBodiesInput = document.getElementById('discardBodies');
+      const stagesList = document.getElementById('stagesList');
+      const addStageBtn = document.getElementById('addStageBtn');
+      const startStressBtn = document.getElementById('startStressBtn');
+      const stopStressBtn = document.getElementById('stopStressBtn');
+      const clearLogBtn = document.getElementById('clearLogBtn');
+      const stressTerminal = document.getElementById('stressTerminal');
+
+      // Initial VU ramp stages
+      const stages = [
+        { duration: '1m', target: 50 },
+        { duration: '2m', target: 200 },
+        { duration: '2m', target: 500 },
+        { duration: '1m', target: 0 },
+      ];
+
+      // Initialize Chart.js latency chart
+      let pingChart = null;
+      if (typeof Chart !== 'undefined') {
+        const ctx = document.getElementById('pingChart').getContext('2d');
+        const gradient = ctx.createLinearGradient(0, 0, 0, 220);
+        gradient.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
+        gradient.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
+
+        pingChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: [],
+            datasets: [
+              {
+                label: 'TCP Latency (ms)',
+                data: [],
+                borderColor: '#38bdf8',
+                backgroundColor: gradient,
+                borderWidth: 2,
+                pointRadius: 2.5,
+                pointHoverRadius: 4.5,
+                pointBackgroundColor: '#38bdf8',
+                fill: true,
+                tension: 0.25,
+                spanGaps: false,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: {
+              mode: 'index',
+              intersect: false,
+            },
+            plugins: {
+              legend: {
+                display: true,
+                labels: {
+                  color: '#94a3b8',
+                  boxWidth: 12,
+                  font: { size: 11 },
+                },
+              },
+              tooltip: {
+                backgroundColor: '#0f172a',
+                borderColor: '#334155',
+                borderWidth: 1,
+                titleColor: '#f1f5f9',
+                bodyColor: '#cbd5e1',
+                callbacks: {
+                  label: (context) => {
+                    const val = context.parsed.y;
+                    return val === null ? 'Status: Dropped / Timeout' : `Latency: ${val} ms`;
+                  },
+                },
+              },
+            },
+            scales: {
+              x: {
+                ticks: {
+                  color: '#64748b',
+                  maxRotation: 0,
+                  autoSkip: true,
+                  maxTicksLimit: 8,
+                  font: { size: 10 },
+                },
+                grid: {
+                  color: 'rgba(148, 163, 184, 0.08)',
+                },
+              },
+              y: {
+                beginAtZero: true,
+                ticks: {
+                  color: '#64748b',
+                  font: { size: 10 },
+                  callback: (value) => `${value}ms`,
+                },
+                grid: {
+                  color: 'rgba(148, 163, 184, 0.1)',
+                },
+              },
+            },
+          },
+        });
+      } else {
+        chartFallback.style.display = 'flex';
+      }
+
+      // Sync button disabled/enabled states & running indicators
+      function updateControlStates() {
+        connBadge.classList.toggle('connected', isConnected);
+        connBadge.classList.toggle('disconnected', !isConnected);
+        connText.textContent = isConnected ? 'Connected' : 'Disconnected';
+
+        startPingBtn.disabled = !isConnected || pingRunning;
+        stopPingBtn.disabled = !isConnected || !pingRunning;
+        pingStatePill.textContent = pingRunning ? 'Running' : 'Idle';
+        pingStatePill.classList.toggle('running', pingRunning);
+
+        startStressBtn.disabled = !isConnected || stressRunning;
+        stopStressBtn.disabled = !isConnected || !stressRunning;
+        stressStatePill.textContent = stressRunning ? 'Running' : 'Idle';
+        stressStatePill.classList.toggle('running', stressRunning);
+      }
+
+      // Strip ANSI escape sequences from k6 output for clean terminal rendering
+      function stripAnsi(str) {
+        return String(str).replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
+      }
+
+      // Render dynamic VU ramp stages editor
+      function renderStages() {
+        stagesList.innerHTML = '';
+        const canRemove = stages.length > 1;
+
+        stages.forEach((stage, index) => {
+          const row = document.createElement('div');
+          row.className = 'stage-row';
+
+          const idxLabel = document.createElement('span');
+          idxLabel.className = 'stage-index';
+          idxLabel.textContent = String(index + 1);
+
+          const durationInput = document.createElement('input');
+          durationInput.type = 'text';
+          durationInput.value = stage.duration;
+          durationInput.placeholder = 'e.g. 1m';
+          durationInput.setAttribute('aria-label', `Stage ${index + 1} duration`);
+          durationInput.addEventListener('input', (e) => {
+            stages[index].duration = e.target.value;
+          });
+
+          const targetInput = document.createElement('input');
+          targetInput.type = 'number';
+          targetInput.min = '0';
+          targetInput.value = String(stage.target);
+          targetInput.placeholder = 'VUs';
+          targetInput.setAttribute('aria-label', `Stage ${index + 1} target VUs`);
+          targetInput.addEventListener('input', (e) => {
+            const parsed = parseInt(e.target.value, 10);
+            stages[index].target = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+          });
+
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'btn-icon-remove';
+          removeBtn.textContent = '✕';
+          removeBtn.title = canRemove ? 'Remove stage' : 'At least one stage is required';
+          removeBtn.disabled = !canRemove;
+          removeBtn.addEventListener('click', () => {
+            if (stages.length <= 1) return;
+            stages.splice(index, 1);
+            renderStages();
+          });
+
+          row.appendChild(idxLabel);
+          row.appendChild(durationInput);
+          row.appendChild(targetInput);
+          row.appendChild(removeBtn);
+          stagesList.appendChild(row);
+        });
+      }
+
+      // Update Ping stats, chart, and log
+      function appendPingResult(result) {
+        totalPings += 1;
+        const isOk = result.status === 'OK' && typeof result.latency === 'number';
+
+        if (isOk) {
+          okPings += 1;
+          latencySum += result.latency;
+          if (result.latency > maxLatency) {
+            maxLatency = result.latency;
+          }
+          statCurrent.textContent = result.latency.toFixed(1);
+          statCurrent.className = 'stat-value ok';
+        } else {
+          statCurrent.textContent = result.status;
+          statCurrent.className =
+            result.status === 'TIMEOUT' ? 'stat-value warn' : 'stat-value err';
+        }
+
+        if (okPings > 0) {
+          statAvg.textContent = (latencySum / okPings).toFixed(1);
+          statMax.textContent = maxLatency.toFixed(1);
+        } else {
+          statAvg.textContent = '—';
+          statMax.textContent = '—';
+        }
+
+        const lossPct = ((totalPings - okPings) / totalPings) * 100;
+        statLoss.textContent = `${lossPct.toFixed(1)}%`;
+        statLoss.className =
+          lossPct === 0 ? 'stat-value ok' : lossPct < 20 ? 'stat-value warn' : 'stat-value err';
+
+        // Update Chart.js dataset (rolling window of 40 points)
+        if (pingChart) {
+          const labels = pingChart.data.labels;
+          const data = pingChart.data.datasets[0].data;
+
+          labels.push(result.time);
+          data.push(isOk ? result.latency : null);
+
+          if (labels.length > MAX_CHART_POINTS) {
+            labels.shift();
+            data.shift();
+          }
+
+          pingChart.update();
+        }
+
+        // Append ping log entry
+        if (!hasPingLogs) {
+          pingLog.innerHTML = '';
+          hasPingLogs = true;
+        }
+
+        const line = document.createElement('div');
+        line.className = 'log-line';
+
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'log-time';
+        timeSpan.textContent = `[${result.time}]`;
+
+        const statusSpan = document.createElement('span');
+        statusSpan.className =
+          result.status === 'OK'
+            ? 'log-status-ok'
+            : result.status === 'TIMEOUT'
+            ? 'log-status-timeout'
+            : 'log-status-error';
+        statusSpan.textContent = result.status;
+
+        const detailSpan = document.createElement('span');
+        detailSpan.textContent = isOk
+          ? `${result.latency.toFixed(1)} ms`
+          : result.error || 'Connection failed';
+
+        line.appendChild(timeSpan);
+        line.appendChild(statusSpan);
+        line.appendChild(detailSpan);
+        pingLog.appendChild(line);
+
+        while (pingLog.childElementCount > MAX_PING_LOG_LINES) {
+          pingLog.removeChild(pingLog.firstChild);
+        }
+
+        pingLog.scrollTop = pingLog.scrollHeight;
+      }
+
+      function clearPingTelemetry() {
+        totalPings = 0;
+        okPings = 0;
+        latencySum = 0;
+        maxLatency = 0;
+        hasPingLogs = false;
+
+        statCurrent.textContent = '—';
+        statCurrent.className = 'stat-value';
+        statAvg.textContent = '—';
+        statMax.textContent = '—';
+        statLoss.textContent = '0.0%';
+        statLoss.className = 'stat-value';
+
+        if (pingChart) {
+          pingChart.data.labels = [];
+          pingChart.data.datasets[0].data = [];
+          pingChart.update();
+        }
+
+        pingLog.innerHTML =
+          '<div class="log-empty">Graph and logs cleared.</div>';
+      }
+
+      function appendStressLog(chunk) {
+        const cleanText = stripAnsi(chunk);
+        if (!hasStressLogs) {
+          stressTerminal.textContent = '';
+          hasStressLogs = true;
+        }
+
+        let updated = stressTerminal.textContent + cleanText;
+        if (updated.length > MAX_TERMINAL_CHARS) {
+          updated = updated.slice(updated.length - MAX_TERMINAL_CHARS);
+        }
+        stressTerminal.textContent = updated;
+        stressTerminal.scrollTop = stressTerminal.scrollHeight;
+      }
+
+      // Button event handlers
+      startPingBtn.addEventListener('click', () => {
+        const host = pingHostInput.value.trim();
+        const port = parseInt(pingPortInput.value, 10);
+        let interval = parseInt(pingIntervalInput.value, 10);
+
+        if (!Number.isFinite(interval) || interval < 300) {
+          interval = 300;
+          pingIntervalInput.value = '300';
+        }
+
+        socket.emit('start-ping', { host, port, interval });
+      });
+
+      stopPingBtn.addEventListener('click', () => {
+        socket.emit('stop-ping');
+      });
+
+      clearGraphBtn.addEventListener('click', clearPingTelemetry);
+
+      addStageBtn.addEventListener('click', () => {
+        const lastTarget = stages.length > 0 ? stages[stages.length - 1].target : 50;
+        stages.push({ duration: '1m', target: lastTarget });
+        renderStages();
+      });
+
+      startStressBtn.addEventListener('click', () => {
+        const payload = {
+          url: stressUrlInput.value.trim(),
+          startVUs: parseInt(startVUsInput.value, 10) || 0,
+          sleepTime: parseFloat(sleepTimeInput.value),
+          timeout: requestTimeoutInput.value.trim() || '10s',
+          discardBodies: discardBodiesInput.checked,
+          stages: stages.map((s) => ({
+            duration: String(s.duration || '').trim() || '30s',
+            target: Math.max(0, parseInt(s.target, 10) || 0),
+          })),
+        };
+
+        if (!Number.isFinite(payload.sleepTime) || payload.sleepTime < 0) {
+          payload.sleepTime = 2;
+        }
+
+        socket.emit('start-stress', payload);
+      });
+
+      stopStressBtn.addEventListener('click', () => {
+        socket.emit('stop-stress');
+      });
+
+      clearLogBtn.addEventListener('click', () => {
+        hasStressLogs = false;
+        stressTerminal.textContent = 'Terminal cleared.';
+      });
+
+      // Socket.io event bindings
+      socket.on('connect', () => {
+        isConnected = true;
+        updateControlStates();
+      });
+
+      socket.on('disconnect', () => {
+        isConnected = false;
+        updateControlStates();
+      });
+
+      socket.on('status-sync', (status = {}) => {
+        pingRunning = Boolean(status.pingRunning);
+        stressRunning = Boolean(status.stressRunning);
+        if (!hasStressLogs && status.k6Found) {
+          stressTerminal.textContent = `k6 ready (${status.k6Path}). Click "Start Stress Test" to begin.`;
+        }
+        updateControlStates();
+      });
+
+      socket.on('ping-status', (running) => {
+        pingRunning = Boolean(running);
+        updateControlStates();
+      });
+
+      socket.on('ping-result', (result) => {
+        if (result) {
+          appendPingResult(result);
+        }
+      });
+
+      socket.on('stress-status', (running) => {
+        stressRunning = Boolean(running);
+        updateControlStates();
+      });
+
+      socket.on('stress-log', (chunk) => {
+        appendStressLog(chunk);
+      });
+
+      // Initialize UI
+      renderStages();
+      updateControlStates();
+    })();
+  </script>
+</body>
+</html>
